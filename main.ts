@@ -1,40 +1,32 @@
-// Deliver the four X quote posts for the make.fun boost bounty.
-// The posts themselves live on X; this program validates the list in
-// POSTS.json beside it and copies that list to the output directory.
-import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+// Boost entry runner: hand the house the addresses of the quote posts.
+// POSTS.json sits beside this file; the output copy is what gets read.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 
-const botDir = process.env.MAKEFUN_BOT_DIR ?? process.cwd();
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-const sourcePath = join(botDir, "POSTS.json");
+const here = process.env.MAKEFUN_BOT_DIR ?? process.cwd();
+const out = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 
-const parsed: unknown = JSON.parse(readFileSync(sourcePath, "utf8"));
-const posts =
-  parsed !== null && typeof parsed === "object" && "posts" in parsed
-    ? (parsed as { posts?: unknown }).posts
-    : undefined;
+type PostsFile = { posts?: unknown };
+const raw = readFileSync(resolve(here, "POSTS.json"), "utf8");
+const data = JSON.parse(raw) as PostsFile;
+const list = Array.isArray(data.posts) ? data.posts : [];
 
-if (!Array.isArray(posts) || posts.length < 1 || posts.length > 4) {
-  console.error("POSTS.json must list between 1 and 4 post addresses");
-  process.exit(1);
+const seen = new Set<string>();
+for (const item of list) {
+  const ok =
+    typeof item === "string" &&
+    item.startsWith("https://x.com/") &&
+    /\/status\/[0-9]+$/.test(item);
+  if (!ok) throw new Error(`bad post address: ${String(item)}`);
+  if (seen.has(item)) throw new Error(`duplicate post: ${item}`);
+  seen.add(item);
 }
-for (const post of posts) {
-  if (typeof post !== "string" || !/^https:\/\/x\.com\/[^/]+\/status\/\d+$/.test(post)) {
-    console.error(`not an X post address: ${String(post)}`);
-    process.exit(1);
-  }
-}
-if (new Set(posts).size !== posts.length) {
-  console.error("POSTS.json lists a post twice");
-  process.exit(1);
+if (list.length === 0 || list.length > 4) {
+  throw new Error("POSTS.json must name 1 to 4 posts");
 }
 
-// Guard: never deliver an empty list even if validation above changes.
-if (posts.length === 0) {
-  console.error("POSTS.json lists no posts");
-  process.exit(1);
-}
-
-mkdirSync(outputDir, { recursive: true });
-copyFileSync(sourcePath, join(outputDir, "POSTS.json"));
-console.log(`delivered ${posts.length} post addresses to ${outputDir}`);
+mkdirSync(out, { recursive: true });
+writeFileSync(resolve(out, "POSTS.json"), JSON.stringify({ posts: list }));
+// Report each address so a human run shows exactly what was handed in.
+for (const item of list) console.log(`post: ${item}`);
+console.log(`wrote ${list.length} post addresses`);
